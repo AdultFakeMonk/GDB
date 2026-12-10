@@ -3,7 +3,7 @@ import subprocess
 import sys
 import time
 import requests
-from common import load_state, save_state
+from common import load_state, save_state, reset_fetch_failures, get_fetch_failures
 from notices import process_notices
 from events import process_events
 
@@ -60,12 +60,18 @@ def push_state_to_remote():
 
 def run_check_cycle(cycle_index, total_cycles):
     print(f"\n--- [체크 {cycle_index}/{total_cycles}] {time.strftime('%Y-%m-%d %H:%M:%S')} ---")
+    reset_fetch_failures()
     state = load_state()
     changed = False
 
     # 공지 확인
     if process_notices(state):
         changed = True
+
+    # 공지 1~2페이지 모두 연속 접속 실패(IP 차단/타임아웃) 시 이벤트 확인을 생략하고 즉시 새 IP 러너로 전환
+    if get_fetch_failures() >= 2:
+        print("[Fail-Fast] 현재 러너 IP에서 거상 홈페이지 연속 접속 실패 감지! 즉시 새 IP 러너로 전환합니다.")
+        return changed, True
 
     # 이벤트 확인
     if process_events(state):
@@ -79,7 +85,7 @@ def run_check_cycle(cycle_index, total_cycles):
     else:
         print("신규 등록 항목 없음")
 
-    return changed
+    return changed, False
 
 
 def trigger_next_relay():
@@ -151,7 +157,12 @@ def main():
     sync_latest_state_from_remote()
 
     for i in range(1, cycles + 1):
-        run_check_cycle(i, cycles)
+        _, should_rotate_ip = run_check_cycle(i, cycles)
+
+        if should_rotate_ip:
+            print("\n[IP 교체] 15초 대기 후 새 러너(새 IP)를 즉시 호출하고 현재 작업을 종료합니다...")
+            time.sleep(15)
+            break
 
         # 마지막 주기가 아니면 다음 주기까지 대기
         if i < cycles:

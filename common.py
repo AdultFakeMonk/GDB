@@ -79,15 +79,28 @@ HEADERS = {
 # 거상 홈페이지 가져오기
 # ============================================================
 
-def fetch_html(url):
+CONSECUTIVE_FETCH_FAILURES = 0
+
+
+def reset_fetch_failures():
+    global CONSECUTIVE_FETCH_FAILURES
+    CONSECUTIVE_FETCH_FAILURES = 0
+
+
+def get_fetch_failures():
+    return CONSECUTIVE_FETCH_FAILURES
+
+
+def fetch_html(url, max_retries=2, timeout=10):
+    global CONSECUTIVE_FETCH_FAILURES
     last_error = None
 
-    for attempt in range(5):
+    for attempt in range(max_retries):
         try:
             response = requests.get(
                 url,
                 headers=HEADERS,
-                timeout=30,
+                timeout=timeout,
                 verify=False,
             )
 
@@ -103,6 +116,8 @@ def fetch_html(url):
                     or "utf-8"
                 )
 
+            CONSECUTIVE_FETCH_FAILURES = 0
+
             print(
                 f"페이지 접속 성공: {url} "
                 f"(HTTP {response.status_code}, "
@@ -116,13 +131,11 @@ def fetch_html(url):
 
             print(
                 f"접속 실패 "
-                f"({attempt + 1}/5): {e}"
+                f"({attempt + 1}/{max_retries}): {e}"
             )
 
-            if attempt < 4:
-                wait_seconds = (
-                    5 * (attempt + 1)
-                )
+            if attempt < max_retries - 1:
+                wait_seconds = 3
 
                 print(
                     f"{wait_seconds}초 후 "
@@ -133,6 +146,7 @@ def fetch_html(url):
                     wait_seconds
                 )
 
+    CONSECUTIVE_FETCH_FAILURES += 1
     raise last_error
 
 

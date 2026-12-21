@@ -125,15 +125,31 @@ def process_notices(state):
         )
 
     newest_id = notices[0]["id"]
+    current_ids = {item["id"] for item in notices}
+    recent_id_window = 50
+    max_seen_ids = 300
 
     last_id = state.get(
         "notice_last_id"
     )
+    raw_seen_ids = state.get(
+        "notice_seen_ids"
+    ) or []
+    seen_ids = set()
+    for x in raw_seen_ids:
+        try:
+            seen_ids.add(int(x))
+        except Exception:
+            continue
 
     if last_id is None:
         state[
             "notice_last_id"
         ] = newest_id
+        state["notice_seen_ids"] = sorted(
+            seen_ids | current_ids,
+            reverse=True,
+        )[:max_seen_ids]
 
         print(
             f"공지 초기화: 최신 ID "
@@ -159,15 +175,43 @@ def process_notices(state):
             f"최신 ID {newest_id}로 초기화합니다. (중복 전송 방지)"
         )
         state["notice_last_id"] = newest_id
+        state["notice_seen_ids"] = sorted(
+            seen_ids | current_ids,
+            reverse=True,
+        )[:max_seen_ids]
         return True
 
-    new_notices = [
-        item
-        for item in notices
-        if item["id"] > last_id
-    ]
+    if seen_ids:
+        # 예약/비공개 작성 후 뒤늦게 공개된 공지(글 번호가 last_id보다 작지만 최근 범위 내)도 누락 없이 감지
+        min_recent_id = max(last_id, newest_id) - recent_id_window
+        new_notices = [
+            item
+            for item in notices
+            if item["id"] not in seen_ids
+            and item["id"] >= min_recent_id
+        ]
+    else:
+        # notice_seen_ids가 아직 없는 구버전 상태 파일에서 최초 1회 안전 마이그레이션
+        new_notices = [
+            item
+            for item in notices
+            if item["id"] > last_id
+        ]
 
     if not new_notices:
+        merged_seen = sorted(
+            seen_ids | current_ids,
+            reverse=True,
+        )[:max_seen_ids]
+        seen_changed = merged_seen != sorted(seen_ids, reverse=True)[:max_seen_ids]
+        if seen_changed:
+            state["notice_seen_ids"] = merged_seen
+            print(
+                f"새 공지 없음 (seen ID 목록 갱신: {len(merged_seen)}건). "
+                f"last={last_id}, newest={newest_id}"
+            )
+            return True
+
         print(
             f"새 공지 없음. "
             f"last={last_id}, "
@@ -200,12 +244,18 @@ def process_notices(state):
             f"{item['title']}"
         )
 
-    state[
-        "notice_last_id"
-    ] = max(
-        item["id"]
-        for item in selected
+    selected_ids = {item["id"] for item in selected}
+    skipped_new_ids = {item["id"] for item in new_notices} - selected_ids
+    recorded_ids = (seen_ids | current_ids | selected_ids) - skipped_new_ids
+
+    state["notice_last_id"] = max(
+        last_id,
+        *(item["id"] for item in selected),
     )
+    state["notice_seen_ids"] = sorted(
+        recorded_ids,
+        reverse=True,
+    )[:max_seen_ids]
 
     return True
 

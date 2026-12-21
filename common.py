@@ -205,6 +205,7 @@ def normalize_image_url(
 def load_state():
     default = {
         "notice_last_id": None,
+        "notice_seen_ids": [],
         "event_seen_urls": [],
     }
 
@@ -218,10 +219,22 @@ def load_state():
             )
         )
 
+        raw_seen_ids = data.get(
+            "notice_seen_ids",
+            [],
+        )
+        seen_ids = []
+        for x in raw_seen_ids:
+            try:
+                seen_ids.append(int(x))
+            except Exception:
+                continue
+
         return {
             "notice_last_id": data.get(
                 "notice_last_id"
             ),
+            "notice_seen_ids": seen_ids,
             "event_seen_urls": list(
                 data.get(
                     "event_seen_urls",
